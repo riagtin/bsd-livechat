@@ -32,26 +32,26 @@ jobs:
 
       - name: Compile Distributable Artifacts
         run: |
-          pnpm --filter @bintangstudio/livechat-sdk run build
-          pnpm --filter @bintangstudio/livechat-react run build
-          pnpm --filter @bintangstudio/livechat-widget run build
+          pnpm --filter @bintangstudiodigital/livechat-sdk run build
+          pnpm --filter @bintangstudiodigital/livechat-react run build
+          pnpm --filter @bintangstudiodigital/livechat-widget run build
 
       - name: Verify Types and Run Tests
         run: |
           pnpm test
 
-      - name: Publish @bintangstudio/livechat-sdk (MPL-2.0)
-        run: pnpm --filter @bintangstudio/livechat-sdk publish --no-git-checks --access public
+      - name: Publish @bintangstudiodigital/livechat-sdk (MPL-2.0)
+        run: pnpm --filter @bintangstudiodigital/livechat-sdk publish --no-git-checks --access public
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
-      - name: Publish @bintangstudio/livechat-react (MPL-2.0)
-        run: pnpm --filter @bintangstudio/livechat-react publish --no-git-checks --access public
+      - name: Publish @bintangstudiodigital/livechat-react (MPL-2.0)
+        run: pnpm --filter @bintangstudiodigital/livechat-react publish --no-git-checks --access public
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
-      - name: Publish @bintangstudio/livechat-widget (AGPL-3.0-only)
-        run: pnpm --filter @bintangstudio/livechat-widget publish --no-git-checks --access public
+      - name: Publish @bintangstudiodigital/livechat-widget (AGPL-3.0-only)
+        run: pnpm --filter @bintangstudiodigital/livechat-widget publish --no-git-checks --access public
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 

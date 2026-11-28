@@ -1,5 +1,5 @@
 {
-  "name": "@bintangstudio/livechat-sdk",
+  "name": "@bintangstudiodigital/livechat-sdk",
   "version": "2.1.2",
   "description": "Shared SDK and type definitions for BSD LiveChat (Official Meta WhatsApp Cloud API Bridge)",
   "license": "MPL-2.0",

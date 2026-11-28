@@ -8,7 +8,7 @@ import {
   SSEAiTypingEvent,
   SSEOfflineModeEvent,
   SSESessionModeEvent,
-} from '@bintangstudio/livechat-sdk';
+} from '@bintangstudiodigital/livechat-sdk';
 import { getWidgetStrings, WidgetStrings } from './i18n.js';
 import { playNotificationSound } from './sound.js';
 import { WIDGET_CSS } from './styles.js';

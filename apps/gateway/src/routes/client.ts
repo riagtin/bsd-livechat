@@ -6,7 +6,7 @@ import {
   OfflineContactRequest,
   SendMessageRequest,
   SendMessageResponse,
-} from '@bintangstudio/livechat-sdk';
+} from '@bintangstudiodigital/livechat-sdk';
 import { getAiOrchestrator } from '../ai/index.js';
 import { channelRegistry } from '../channel/registry.js';
 import { getDatabase } from '../database/index.js';

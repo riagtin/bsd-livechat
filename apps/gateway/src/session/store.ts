@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import crypto from 'node:crypto';
-import { ChatMessage, VisitorSession } from '@bintangstudio/livechat-sdk';
+import { ChatMessage, VisitorSession } from '@bintangstudiodigital/livechat-sdk';
 import { channelRegistry } from '../channel/registry.js';
 import { config } from '../config/index.js';
 import { getDatabase } from '../database/index.js';

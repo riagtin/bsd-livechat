@@ -45,9 +45,9 @@ jobs:
 
       - name: Type Check (Strict TypeScript)
         run: |
-          pnpm --filter @bintangstudio/livechat-sdk exec tsc --noEmit
-          pnpm --filter @bintangstudio/livechat-widget exec tsc --noEmit
-          pnpm --filter @bintangstudio/livechat-react exec tsc --noEmit
+          pnpm --filter @bintangstudiodigital/livechat-sdk exec tsc --noEmit
+          pnpm --filter @bintangstudiodigital/livechat-widget exec tsc --noEmit
+          pnpm --filter @bintangstudiodigital/livechat-react exec tsc --noEmit
           pnpm --filter bsd-livechat-gateway exec tsc --noEmit
 
       - name: Run Unit Tests (Vitest)

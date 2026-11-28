@@ -9,7 +9,7 @@ import {
   SSEAiTypingEvent,
   SSEOfflineModeEvent,
   SSESessionModeEvent,
-} from '@bintangstudio/livechat-sdk';
+} from '@bintangstudiodigital/livechat-sdk';
 import { config } from '../config/index.js';
 import { sessionStore } from '../session/store.js';
 

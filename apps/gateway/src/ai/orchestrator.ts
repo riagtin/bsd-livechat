@@ -6,7 +6,7 @@ import {
   Channel,
   Tenant,
   VisitorSession,
-} from '@bintangstudio/livechat-sdk';
+} from '@bintangstudiodigital/livechat-sdk';
 import { config } from '../config/index.js';
 import { decryptToken } from '../crypto/encryption.js';
 import { planPolicy, PlanLimits, PlanTier } from '../policy/plan.js';

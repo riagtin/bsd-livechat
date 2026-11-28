@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import pg from 'pg';
-import { Channel, ChatMessage, Tenant, VisitorSession } from '@bintangstudio/livechat-sdk';
+import { Channel, ChatMessage, Tenant, VisitorSession } from '@bintangstudiodigital/livechat-sdk';
 import { config } from '../config/index.js';
 import { DatabaseMigrator } from './migrator.js';
 import { agentRouter } from '../routing/router.js';

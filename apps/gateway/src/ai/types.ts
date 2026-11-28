@@ -5,7 +5,7 @@ import {
   Channel,
   Tenant,
   VisitorSession,
-} from '@bintangstudio/livechat-sdk';
+} from '@bintangstudiodigital/livechat-sdk';
 
 export interface AiChatMessage {
   role: 'system' | 'user' | 'assistant';

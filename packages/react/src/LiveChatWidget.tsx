@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 /**
  * BSD LiveChat - Official Meta WhatsApp Cloud API Bridge
- * React Thin Loader Component (@bintangstudio/livechat-react)
+ * React Thin Loader Component (@bintangstudiodigital/livechat-react)
  *
  * This Source Code Form is subject to the terms of the Mozilla Public
  * License, v. 2.0. If a copy of the MPL was not distributed with this

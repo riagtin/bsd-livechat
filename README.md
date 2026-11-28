@@ -83,13 +83,13 @@ Tempelkan kode ini tepat sebelum penutup tag `</body>`:
 
 Pasang paket resmi:
 ```bash
-npm install @bintangstudio/livechat-react
-# atau: pnpm add @bintangstudio/livechat-react
+npm install @bintangstudiodigital/livechat-react
+# atau: pnpm add @bintangstudiodigital/livechat-react
 ```
 
 Gunakan di dalam komponen atau layout aplikasi:
 ```tsx
-import { LiveChatWidget } from '@bintangstudio/livechat-react';
+import { LiveChatWidget } from '@bintangstudiodigital/livechat-react';
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (

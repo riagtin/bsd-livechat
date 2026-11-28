@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { FastifyInstance, FastifyPluginAsync } from 'fastify';
-import { MetaWebhookPayload, verifyMetaSignature } from '@bintangstudio/livechat-sdk';
+import { MetaWebhookPayload, verifyMetaSignature } from '@bintangstudiodigital/livechat-sdk';
 import { channelRegistry } from '../channel/registry.js';
 import { config } from '../config/index.js';
 import { metaClient } from '../meta/client.js';

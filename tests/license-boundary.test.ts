@@ -18,7 +18,7 @@ describe('One-Way Dependency & License Boundary (Rule §4 & ADR D2)', () => {
 
         // Check for illegal imports from AGPL packages
         if (
-          content.includes('@bintangstudio/livechat-widget') ||
+          content.includes('@bintangstudiodigital/livechat-widget') ||
           content.includes('bsd-livechat-gateway') ||
           content.includes('../widget/') ||
           content.includes('../apps/gateway/')
@@ -50,7 +50,7 @@ describe('One-Way Dependency & License Boundary (Rule §4 & ADR D2)', () => {
       ...pkgJson.peerDependencies,
     };
 
-    expect(allDeps['@bintangstudio/livechat-widget']).toBeUndefined();
+    expect(allDeps['@bintangstudiodigital/livechat-widget']).toBeUndefined();
     expect(allDeps['bsd-livechat-gateway']).toBeUndefined();
     expect(pkgJson.license).toBe('MPL-2.0');
   });

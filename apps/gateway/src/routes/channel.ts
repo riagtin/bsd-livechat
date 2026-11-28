@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import crypto from 'node:crypto';
 import { FastifyInstance, FastifyPluginAsync } from 'fastify';
-import { Channel } from '@bintangstudio/livechat-sdk';
+import { Channel } from '@bintangstudiodigital/livechat-sdk';
 import { channelRegistry } from '../channel/registry.js';
 import { config } from '../config/index.js';
 import { usageTracker } from '../usage/tracker.js';

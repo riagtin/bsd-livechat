@@ -22,7 +22,7 @@ importers:
 
   apps/gateway:
     dependencies:
-      '@bintangstudio/livechat-sdk':
+      '@bintangstudiodigital/livechat-sdk':
         specifier: workspace:*
         version: link:../../packages/sdk
       '@fastify/cors':
@@ -98,7 +98,7 @@ importers:
 
   packages/widget:
     devDependencies:
-      '@bintangstudio/livechat-sdk':
+      '@bintangstudiodigital/livechat-sdk':
         specifier: workspace:*
         version: link:../sdk
       '@types/node':

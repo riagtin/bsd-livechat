@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import { Channel, ChatMessage, Tenant, VisitorSession } from '@bintangstudio/livechat-sdk';
+import { Channel, ChatMessage, Tenant, VisitorSession } from '@bintangstudiodigital/livechat-sdk';
 import {
   IChannelRepository,
   IDatabase,

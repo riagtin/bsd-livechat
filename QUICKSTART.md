@@ -125,12 +125,12 @@ Letakkan baris berikut sebelum tag penutup `</body>`:
 ### Opsi B: Komponen React / Next.js
 Instal loader React:
 ```bash
-npm install @bintangstudio/livechat-react
+npm install @bintangstudiodigital/livechat-react
 ```
 
 Gunakan di komponen halaman:
 ```tsx
-import { BsdChatWidget } from '@bintangstudio/livechat-react';
+import { BsdChatWidget } from '@bintangstudiodigital/livechat-react';
 
 export default function App() {
   return (

@@ -2,7 +2,7 @@
 import { describe, expect, it, beforeAll } from 'vitest';
 import { ChannelRegistry } from '../apps/gateway/src/channel/registry.js';
 import { getWidgetScript } from '../apps/gateway/src/assets/widgetScript.js';
-import { Channel } from '@bintangstudio/livechat-sdk';
+import { Channel } from '@bintangstudiodigital/livechat-sdk';
 import { config } from '../apps/gateway/src/config/index.js';
 
 describe('Domain Restriction & Widget CDN Delivery', () => {

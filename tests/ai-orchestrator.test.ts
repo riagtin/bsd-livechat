@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { describe, expect, it, vi } from 'vitest';
 import type pg from 'pg';
-import { Channel, Tenant, VisitorSession } from '@bintangstudio/livechat-sdk';
+import { Channel, Tenant, VisitorSession } from '@bintangstudiodigital/livechat-sdk';
 import { PlanCatalogPolicy } from '../apps/gateway/src/policy/plan.js';
 import { CloudAiOrchestrator } from '../apps/gateway/src/ai/orchestrator.js';
 import { OpenAiCompatibleProvider } from '../apps/gateway/src/ai/providers/openai-compatible.js';
