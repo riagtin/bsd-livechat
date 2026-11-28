@@ -3,18 +3,25 @@ import { FastifyInstance, FastifyPluginAsync } from 'fastify';
 import {
   InitSessionRequest,
   InitSessionResponse,
+  OfflineContactRequest,
   SendMessageRequest,
   SendMessageResponse,
 } from '@bintangstudio/livechat-sdk';
+import { getAiOrchestrator } from '../ai/index.js';
 import { channelRegistry } from '../channel/registry.js';
+import { getDatabase } from '../database/index.js';
 import { messageDebouncer } from '../debounce/debouncer.js';
 import { realtimeHub } from '../realtime/sse.js';
+import { agentRouter } from '../routing/router.js';
 import { sessionStore } from '../session/store.js';
 import {
   generateSessionId,
   createSessionToken,
   verifySessionToken,
 } from '../session/token.js';
+
+const DEFAULT_AWAY_MESSAGE =
+  'Saat ini tim kami sedang di luar jam operasional. Silakan tinggalkan nama serta email atau nomor WhatsApp Anda agar kami dapat segera menghubungi kembali.';
 
 export const clientRoutes: FastifyPluginAsync = async (fastify: FastifyInstance) => {
   /**
@@ -94,6 +101,8 @@ export const clientRoutes: FastifyPluginAsync = async (fastify: FastifyInstance)
     // H2: Sign session token with HMAC-SHA256
     const sessionToken = createSessionToken(session.sessionId, channel.channelId);
 
+    const aiConfig = await getAiOrchestrator().getChannelAiConfig(channel.channelId);
+
     const response: InitSessionResponse = {
       session_id: session.sessionId,
       session_token: sessionToken,
@@ -102,6 +111,11 @@ export const clientRoutes: FastifyPluginAsync = async (fastify: FastifyInstance)
       business_name: channel.businessName,
       welcome_message: channel.welcomeMessage,
       history: session.messages,
+      ai_enabled: Boolean(channel.aiEnabled || aiConfig?.enabled),
+      assistant_name: aiConfig?.assistantName || channel.assistantName,
+      chat_mode: session.chatMode || 'human',
+      relay_state: session.relayState || 'idle',
+      away_message: channel.awayMessage,
     };
 
     return reply.send(response);
@@ -136,6 +150,7 @@ export const clientRoutes: FastifyPluginAsync = async (fastify: FastifyInstance)
     }
 
     realtimeHub.register(req, reply);
+    return reply;
   });
 
   /**
@@ -185,7 +200,124 @@ export const clientRoutes: FastifyPluginAsync = async (fastify: FastifyInstance)
     // 1. Add to session history
     await sessionStore.addVisitorMessage(sessionId, localId, cleanText);
 
-    // 2. Enqueue into debouncer with channelId
+    const channel =
+      channelRegistry.getChannel(session.channelId) || channelRegistry.getChannel('default')!;
+    const tenant = channelRegistry.getTenant(channel.tenantId);
+    const orchestrator = getAiOrchestrator();
+
+    const useAi = await orchestrator.shouldHandleWithAi(session, channel, tenant);
+
+    if (useAi) {
+      // Process AI turn asynchronously so visitor receives fast HTTP 200 and live SSE typing indicator
+      const aiConfig = await orchestrator.getChannelAiConfig(channel.channelId);
+      const assistantName = aiConfig?.assistantName || channel.assistantName;
+
+      setImmediate(async () => {
+        try {
+          realtimeHub.emitAiTyping(sessionId, true, assistantName);
+          const outcome = await orchestrator.handleVisitorMessage({
+            session,
+            channel,
+            tenant,
+            text: cleanText,
+          });
+          realtimeHub.emitAiTyping(sessionId, false, assistantName);
+
+          if (outcome.action === 'replied') {
+            session.aiTurnCount = (session.aiTurnCount || 0) + 1;
+            session.relayState = 'ai_handling';
+            const visitorMsg = session.messages.find((m) => m.id === localId);
+            if (visitorMsg && visitorMsg.status === 'queued') {
+              visitorMsg.status = 'sent';
+              getDatabase().messages.add(visitorMsg).catch(() => {});
+            }
+            const aiMsg = await sessionStore.addAiMessage(sessionId, outcome.reply);
+            if (aiMsg) {
+              realtimeHub.emitMessage(sessionId, aiMsg);
+            }
+            return;
+          }
+
+          // Handoff triggered (automatic AI detection, max turns, quota, or provider fallback)
+          session.chatMode = 'human';
+          session.aiEscalatedAt = Date.now();
+          session.aiHandoffReason = outcome.reason;
+          session.aiHandoffSummary = outcome.summary;
+
+          if (!outcome.silent && outcome.transitionReply) {
+            const transMsg = await sessionStore.addAiMessage(sessionId, outcome.transitionReply);
+            if (transMsg) {
+              realtimeHub.emitMessage(sessionId, transMsg);
+            }
+          }
+
+          // Evaluate business hours ONLY upon human handoff (AI works 24/7)
+          if (!agentRouter.isWithinBusinessHours(channel)) {
+            await sessionStore.markSessionOfflineHeld(sessionId, [localId]);
+            realtimeHub.emitSessionMode(sessionId, 'human', 'offline');
+            realtimeHub.emitOfflineMode(
+              sessionId,
+              channel.awayMessage || DEFAULT_AWAY_MESSAGE,
+              'outside_hours'
+            );
+            return;
+          }
+
+          session.relayState = 'idle';
+          realtimeHub.emitSessionMode(sessionId, 'human', 'idle');
+
+          messageDebouncer.enqueue(
+            sessionId,
+            session.channelId,
+            localId,
+            cleanText,
+            session.visitorName,
+            session.pageUrl,
+            outcome.summary
+          );
+        } catch (err: unknown) {
+          realtimeHub.emitAiTyping(sessionId, false, assistantName);
+          console.warn(
+            `[ClientRoute] AI background processing error for session ${sessionId}:`,
+            err instanceof Error ? err.message : String(err)
+          );
+          session.chatMode = 'human';
+          messageDebouncer.enqueue(
+            sessionId,
+            session.channelId,
+            localId,
+            cleanText,
+            session.visitorName,
+            session.pageUrl
+          );
+        }
+      });
+
+      const aiResponse: SendMessageResponse = {
+        message_id: localId,
+        status: 'ai_processing',
+        timestamp: Date.now(),
+      };
+      return reply.send(aiResponse);
+    }
+
+    // 2. Human mode: if outside business hours, transition cleanly to Mode Offline without calling Meta
+    if (channel && !agentRouter.isWithinBusinessHours(channel)) {
+      await sessionStore.markSessionOfflineHeld(sessionId, [localId]);
+      realtimeHub.emitOfflineMode(
+        sessionId,
+        channel.awayMessage || DEFAULT_AWAY_MESSAGE,
+        'outside_hours'
+      );
+      const offlineResp: SendMessageResponse = {
+        message_id: localId,
+        status: 'offline_held',
+        timestamp: Date.now(),
+      };
+      return reply.send(offlineResp);
+    }
+
+    // 3. Enqueue into debouncer with channelId
     messageDebouncer.enqueue(
       sessionId,
       session.channelId,
@@ -202,5 +334,48 @@ export const clientRoutes: FastifyPluginAsync = async (fastify: FastifyInstance)
     };
 
     return reply.send(response);
+  });
+
+  /**
+   * Capture offline visitor contact details (Mode Offline)
+   * Protected with session_token (H2)
+   */
+  fastify.post<{ Body: OfflineContactRequest }>('/offline-contact', {
+    config: {
+      rateLimit: {
+        max: 10,
+        timeWindow: '1 minute',
+      },
+    },
+  }, async (req, reply) => {
+    const {
+      session_id: sessionId,
+      session_token: bodyToken,
+      visitor_name: visitorName,
+      visitor_contact: visitorContact,
+    } = req.body;
+
+    if (!sessionId || !visitorName?.trim() || !visitorContact?.trim()) {
+      return reply.status(400).send({ error: 'INVALID_OFFLINE_CONTACT' });
+    }
+
+    const headerToken = req.headers['x-session-token'] as string | undefined;
+    const verified = verifySessionToken(headerToken || bodyToken);
+    if (!verified || verified.sid !== sessionId) {
+      return reply.status(401).send({ error: 'UNAUTHORIZED_SESSION' });
+    }
+
+    const session = sessionStore.get(sessionId);
+    if (!session) {
+      return reply.status(404).send({ error: 'SESSION_NOT_FOUND' });
+    }
+
+    const origin = req.headers.origin as string | undefined;
+    if (origin && !channelRegistry.isDomainAllowedForChannel(session.channelId, origin)) {
+      return reply.status(403).send({ error: 'ORIGIN_NOT_AUTHORIZED' });
+    }
+
+    await sessionStore.setOfflineContact(sessionId, visitorName.trim(), visitorContact.trim());
+    return reply.send({ status: 'saved' });
   });
 };

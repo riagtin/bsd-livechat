@@ -12,12 +12,21 @@ export interface PlanLimits {
   allowTopup: boolean;
   chatHistoryDays: number;
   hourlySessionCap: number;
+  aiEnabled: boolean;
+  aiMonthlyRepliesQuota: number;
+  aiTrialRepliesQuota: number;
+  aiAllowByoKey: boolean;
+  aiMaxStructuredItems: number;
+  aiMaxDocuments: number;
+  aiMaxUrls: number;
+  aiMaxTurnsPerSession: number;
 }
 
 export interface IPlanPolicy {
   getLimits(tier: PlanTier, overrides?: Partial<PlanLimits>): PlanLimits;
   canRemoveWatermark(tier: PlanTier): boolean;
   isDomainAllowed(tier: PlanTier, currentDomainsCount: number): boolean;
+  canUseAi(tier: PlanTier, subscriptionStatus?: string, overrides?: Partial<PlanLimits>): boolean;
 }
 
 const DEFAULT_PLAN_LIMITS: Record<PlanTier, PlanLimits> = {
@@ -31,6 +40,14 @@ const DEFAULT_PLAN_LIMITS: Record<PlanTier, PlanLimits> = {
     allowTopup: false,
     chatHistoryDays: 30,
     hourlySessionCap: 50,
+    aiEnabled: false,
+    aiMonthlyRepliesQuota: 0,
+    aiTrialRepliesQuota: 0,
+    aiAllowByoKey: false,
+    aiMaxStructuredItems: 0,
+    aiMaxDocuments: 0,
+    aiMaxUrls: 0,
+    aiMaxTurnsPerSession: 0,
   },
   starter: {
     tier: 'starter',
@@ -42,6 +59,14 @@ const DEFAULT_PLAN_LIMITS: Record<PlanTier, PlanLimits> = {
     allowTopup: true,
     chatHistoryDays: 30,
     hourlySessionCap: 50,
+    aiEnabled: true,
+    aiMonthlyRepliesQuota: 500,
+    aiTrialRepliesQuota: 50,
+    aiAllowByoKey: false,
+    aiMaxStructuredItems: 30,
+    aiMaxDocuments: 3,
+    aiMaxUrls: 3,
+    aiMaxTurnsPerSession: 8,
   },
   pro: {
     tier: 'pro',
@@ -53,6 +78,14 @@ const DEFAULT_PLAN_LIMITS: Record<PlanTier, PlanLimits> = {
     allowTopup: false,
     chatHistoryDays: 90,
     hourlySessionCap: 200,
+    aiEnabled: true,
+    aiMonthlyRepliesQuota: 2500,
+    aiTrialRepliesQuota: 0,
+    aiAllowByoKey: true,
+    aiMaxStructuredItems: 150,
+    aiMaxDocuments: 15,
+    aiMaxUrls: 15,
+    aiMaxTurnsPerSession: 12,
   },
   enterprise: {
     tier: 'enterprise',
@@ -64,6 +97,14 @@ const DEFAULT_PLAN_LIMITS: Record<PlanTier, PlanLimits> = {
     allowTopup: true,
     chatHistoryDays: 365,
     hourlySessionCap: 1000,
+    aiEnabled: true,
+    aiMonthlyRepliesQuota: 25000,
+    aiTrialRepliesQuota: 0,
+    aiAllowByoKey: true,
+    aiMaxStructuredItems: 1000,
+    aiMaxDocuments: 100,
+    aiMaxUrls: 100,
+    aiMaxTurnsPerSession: 20,
   },
 };
 
@@ -83,6 +124,17 @@ export class PlanCatalogPolicy implements IPlanPolicy {
   isDomainAllowed(tier: PlanTier, currentDomainsCount: number): boolean {
     const limits = this.getLimits(tier);
     return currentDomainsCount < limits.maxAllowedDomains;
+  }
+
+  canUseAi(tier: PlanTier, subscriptionStatus?: string, overrides?: Partial<PlanLimits>): boolean {
+    const limits = this.getLimits(tier, overrides);
+    if (!limits.aiEnabled) {
+      return false;
+    }
+    if (!subscriptionStatus) {
+      return true;
+    }
+    return subscriptionStatus === 'active' || subscriptionStatus === 'trialing' || subscriptionStatus === 'grace';
   }
 }
 

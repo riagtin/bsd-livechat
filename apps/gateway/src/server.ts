@@ -113,7 +113,7 @@ export async function buildServer() {
   server.get('/', async () => {
     return {
       service: 'BSD LiveChat Gateway',
-      version: '2.0.0',
+      version: '2.1.2',
       license: 'AGPL-3.0-only',
       brand: 'Bintang Studio',
       source: 'https://github.com/riagtin/bsd-livechat',

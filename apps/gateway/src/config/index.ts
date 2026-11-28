@@ -40,10 +40,10 @@ export const config = {
 
   // Meta WhatsApp Cloud API credentials (G8 Fail-fast: no default secrets in source code)
   meta: {
-    apiVersion: process.env.META_API_VERSION || 'v22.0',
+    apiVersion: process.env.META_API_VERSION || 'v27.0',
     wabaId: process.env.META_WABA_ID || '',
     phoneNumberId: process.env.META_PHONE_NUMBER_ID || '',
-    displayPhoneNumber: process.env.META_DISPLAY_PHONE || '6285121140886',
+    displayPhoneNumber: process.env.META_DISPLAY_PHONE || '',
     accessToken: process.env.META_ACCESS_TOKEN || '',
     appSecret: process.env.META_APP_SECRET || '',
     verifyToken: process.env.META_VERIFY_TOKEN || '',
@@ -72,6 +72,21 @@ export const config = {
   sessionTtlMs: parseInt(process.env.SESSION_TTL_MS || '86400000', 10), // 24 hours
   keepAliveIntervalMs: 25000, // 25s for reverse proxy keep-alive
   multiSessionThresholdMs: 300000, // 5 minutes
+
+  // AI Pre-Handoff Assistant Configuration (Hybrid / Pluggable — DeepSeek default)
+  ai: {
+    provider: ((process.env.AI_PLATFORM_PROVIDER || 'openai_compatible').toLowerCase() === 'gemini'
+      ? 'gemini'
+      : 'openai_compatible') as 'gemini' | 'openai_compatible',
+    apiKey: process.env.AI_PLATFORM_API_KEY || '',
+    model: process.env.AI_PLATFORM_MODEL || 'deepseek-chat',
+    embeddingModel: process.env.AI_PLATFORM_EMBEDDING_MODEL || '',
+    baseUrl: process.env.AI_PLATFORM_BASE_URL || 'https://api.deepseek.com',
+    requestTimeoutMs: parseInt(process.env.AI_REQUEST_TIMEOUT_MS || '10000', 10),
+    maxHistoryMessages: parseInt(process.env.AI_MAX_HISTORY_MESSAGES || '10', 10),
+    ragTopK: parseInt(process.env.AI_RAG_TOP_K || '8', 10),
+    maxUploadBytes: parseInt(process.env.AI_MAX_UPLOAD_BYTES || '5242880', 10),
+  },
 };
 
 /**

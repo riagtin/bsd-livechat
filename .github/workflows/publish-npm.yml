@@ -30,15 +30,15 @@ jobs:
       - name: Install Dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Verify Types and Run Tests
-        run: |
-          pnpm test
-
       - name: Compile Distributable Artifacts
         run: |
           pnpm --filter @bintangstudio/livechat-sdk run build
           pnpm --filter @bintangstudio/livechat-react run build
           pnpm --filter @bintangstudio/livechat-widget run build
+
+      - name: Verify Types and Run Tests
+        run: |
+          pnpm test
 
       - name: Publish @bintangstudio/livechat-sdk (MPL-2.0)
         run: pnpm --filter @bintangstudio/livechat-sdk publish --no-git-checks --access public

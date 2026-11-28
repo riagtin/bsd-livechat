@@ -5,8 +5,19 @@
  * Bintang Studio
  */
 
-export type MessageSender = 'visitor' | 'agent' | 'system';
+export type MessageSender = 'visitor' | 'agent' | 'ai' | 'system';
 export type MessageStatus = 'queued' | 'sent' | 'delivered' | 'read' | 'failed' | 'held';
+export type ChatMode = 'ai' | 'human';
+export type RelayState = 'idle' | 'ai_handling' | 'notified' | 'active' | 'offline';
+export type AiTone = 'friendly' | 'casual' | 'formal';
+export type AiHandoffReason =
+  | 'visitor_requested_human'
+  | 'out_of_knowledge'
+  | 'transactional_action'
+  | 'complaint_or_urgent'
+  | 'max_turns_reached'
+  | 'quota_exhausted'
+  | 'provider_fallback';
 
 export interface ChatMessage {
   id: string; // msg_local_xxx or msg_wamid_xxx
@@ -25,6 +36,7 @@ export interface Tenant {
   status: 'active' | 'suspended';
   planTier?: 'community' | 'starter' | 'pro' | 'enterprise';
   subscriptionStatus?: 'pending_payment' | 'trialing' | 'active' | 'grace' | 'suspended' | 'canceled';
+  planOverrides?: Record<string, unknown>;
   createdAt: number;
 }
 
@@ -39,6 +51,8 @@ export interface Channel {
   reassignAfterSec?: number;
   reminderAfterSec?: number;
   maxPreReplyOutbound?: number;
+  keepaliveEnabled?: boolean;
+  offlineCaptureEnabled?: boolean;
   businessHoursEnabled?: boolean;
   timezone?: string;
   schedule?: Record<string, Array<[string, string]>>;
@@ -48,6 +62,8 @@ export interface Channel {
   logoUrl?: string;
   allowedDomains?: string[]; // CORS whitelisted origins for this channel
   welcomeMessage?: string;
+  aiEnabled?: boolean;
+  assistantName?: string;
   status: 'active' | 'suspended';
   createdAt: number;
 }
@@ -75,9 +91,15 @@ export interface VisitorSession {
   pendingDigest?: Array<{ localId: string; text: string }>;
   // Fase 2: Multi-CS and Relay Hemat state
   assignedAgentId?: string;
-  relayState?: 'idle' | 'notified' | 'active' | 'offline';
+  relayState?: RelayState;
   notifiedAt?: number;
   visitorContact?: string;
+  // v2.1 AI Pre-Handoff state
+  chatMode?: ChatMode;
+  aiTurnCount?: number;
+  aiEscalatedAt?: number;
+  aiHandoffReason?: AiHandoffReason;
+  aiHandoffSummary?: string;
 }
 
 // Client Requests & Responses
@@ -99,6 +121,11 @@ export interface InitSessionResponse {
   business_name: string;
   welcome_message?: string;
   history: ChatMessage[];
+  ai_enabled?: boolean;
+  assistant_name?: string;
+  chat_mode?: ChatMode;
+  relay_state?: RelayState;
+  away_message?: string;
 }
 
 export interface SendMessageRequest {
@@ -110,11 +137,18 @@ export interface SendMessageRequest {
 
 export interface SendMessageResponse {
   message_id: string;
-  status: 'queued_debouncing' | 'sent';
+  status: 'queued_debouncing' | 'sent' | 'ai_processing' | 'offline_held';
   timestamp: number;
 }
 
-// Meta Webhook Types (Official Meta WhatsApp Cloud API v22.0)
+export interface OfflineContactRequest {
+  session_id: string;
+  session_token?: string;
+  visitor_name: string;
+  visitor_contact: string;
+}
+
+// Meta Webhook Types (Official Meta WhatsApp Cloud API v27.0)
 export interface MetaWebhookPayload {
   object: string;
   entry?: Array<{
@@ -176,5 +210,23 @@ export interface SSEAgentReadEvent {
 export interface SSESystemNoticeEvent {
   notice: string;
   type: 'info' | 'warning' | 'error';
+  timestamp: number;
+}
+
+export interface SSEAiTypingEvent {
+  typing: boolean;
+  assistant_name?: string;
+  timestamp: number;
+}
+
+export interface SSEOfflineModeEvent {
+  away_message: string;
+  reason: 'outside_hours' | 'no_agent' | 'credits_exhausted';
+  timestamp: number;
+}
+
+export interface SSESessionModeEvent {
+  chat_mode: ChatMode;
+  relay_state: RelayState;
   timestamp: number;
 }

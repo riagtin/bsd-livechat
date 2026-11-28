@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import crypto from 'node:crypto';
+import { formatHandoffMessage } from '../ai/handoff.js';
 import { channelRegistry } from '../channel/registry.js';
 import { config } from '../config/index.js';
 import { metaClient } from '../meta/client.js';
 import { wabaManager } from '../meta/connection.js';
+import { realtimeHub } from '../realtime/sse.js';
 import { agentRouter } from '../routing/router.js';
 import { sessionStore } from '../session/store.js';
 import { getUsageGate, OutboundCategory } from '../usage/index.js';
@@ -20,8 +22,12 @@ interface DebounceEntry {
   channelId: string;
   visitorName: string;
   pageUrl: string;
+  handoffSummary?: string;
   messages: PendingMessage[];
 }
+
+const DEFAULT_AWAY_MESSAGE =
+  'Saat ini tim kami sedang di luar jam operasional. Silakan tinggalkan nama serta email atau nomor WhatsApp Anda agar kami dapat segera menghubungi kembali.';
 
 export class MessageDebouncer {
   private queue = new Map<string, DebounceEntry>();
@@ -35,7 +41,8 @@ export class MessageDebouncer {
     localId: string,
     text: string,
     visitorName: string,
-    pageUrl: string
+    pageUrl: string,
+    handoffSummary?: string
   ): void {
     let entry = this.queue.get(sessionId);
 
@@ -45,6 +52,7 @@ export class MessageDebouncer {
       entry.visitorName = visitorName;
       entry.pageUrl = pageUrl;
       entry.channelId = channelId;
+      if (handoffSummary) entry.handoffSummary = handoffSummary;
     } else {
       entry = {
         timer: null as unknown as NodeJS.Timeout,
@@ -52,6 +60,7 @@ export class MessageDebouncer {
         channelId,
         visitorName,
         pageUrl,
+        handoffSummary,
         messages: [{ localId, text, timestamp: Date.now() }],
       };
       this.queue.set(sessionId, entry);
@@ -82,9 +91,15 @@ export class MessageDebouncer {
 
     // 1. Business Hours Evaluation (Roadmap §8.2)
     if (channel && !agentRouter.isWithinBusinessHours(channel)) {
-      if (session) {
-        session.relayState = 'offline';
-      }
+      await sessionStore.markSessionOfflineHeld(
+        sessionId,
+        entry.messages.map((m) => m.localId)
+      );
+      realtimeHub.emitOfflineMode(
+        sessionId,
+        channel.awayMessage || DEFAULT_AWAY_MESSAGE,
+        'outside_hours'
+      );
       console.log(
         `[Debouncer] Channel [${channel.channelId}] is outside business hours. Session ${sessionId} placed in Mode Offline (0 Meta calls).`
       );
@@ -118,7 +133,15 @@ export class MessageDebouncer {
     }
 
     if (!toPhone) {
-      if (session) session.relayState = 'offline';
+      await sessionStore.markSessionOfflineHeld(
+        sessionId,
+        entry.messages.map((m) => m.localId)
+      );
+      realtimeHub.emitOfflineMode(
+        sessionId,
+        channel.awayMessage || DEFAULT_AWAY_MESSAGE,
+        'no_agent'
+      );
       console.warn(
         `[Debouncer] No active agent or CS phone found for channel [${channel.channelId}]. Session placed in Mode Offline.`
       );
@@ -172,11 +195,29 @@ export class MessageDebouncer {
       console.warn(
         `[Debouncer] [Zero-Deficit Gate] Tenant ${channel.tenantId} has zero credits. Session ${sessionId} held in Mode Offline (0 Meta calls).`
       );
-      if (session) {
-        session.relayState = 'offline';
-      }
+      await sessionStore.markSessionOfflineHeld(
+        sessionId,
+        entry.messages.map((m) => m.localId)
+      );
+      realtimeHub.emitOfflineMode(
+        sessionId,
+        channel.awayMessage || DEFAULT_AWAY_MESSAGE,
+        'credits_exhausted'
+      );
       return;
     }
+
+    const summary = entry.handoffSummary || session?.aiHandoffSummary;
+    const shortCode = session?.sessionCode || sessionId.slice(-6).toUpperCase();
+    const dispatchText = summary
+      ? formatHandoffMessage({
+          businessName,
+          shortCode,
+          summary,
+          lastVisitorText: combinedText,
+          isWindowOpen,
+        })
+      : combinedText;
 
     console.log(
       `[Debouncer] Batching ${localIds.length} messages for session ${sessionId} to WhatsApp CS (${toPhone}) in channel [${channel.channelId}] (portal: ${isWindowOpen ? 'OPEN' : 'CLOSED'}).`
@@ -189,7 +230,7 @@ export class MessageDebouncer {
       sessionId,
       entry.visitorName,
       entry.pageUrl,
-      combinedText,
+      dispatchText,
       session?.sessionCode,
       resolvedCreds,
       isWindowOpen

@@ -33,6 +33,12 @@ export const WIDGET_CSS = `
   --bsd-check-read: #00E5FF;
   --bsd-check-sent: rgba(255, 255, 255, 0.55);
   --bsd-wa-green: #25D366;
+  --bsd-ai-bg: rgba(16, 185, 129, 0.12);
+  --bsd-ai-border: rgba(16, 185, 129, 0.28);
+  --bsd-ai-label: #34D399;
+  --bsd-offline-bg: rgba(245, 158, 11, 0.08);
+  --bsd-offline-border: rgba(245, 158, 11, 0.26);
+  --bsd-offline-error: #FDA4AF;
 
   --bsd-brand-bintang: #FFFFFF;
   --bsd-brand-support: #00E5FF;
@@ -76,6 +82,12 @@ export const WIDGET_CSS = `
   --bsd-meta-text: rgba(15, 23, 42, 0.55);
   --bsd-check-read: #0284C7;
   --bsd-check-sent: rgba(15, 23, 42, 0.45);
+  --bsd-ai-bg: #ECFDF5;
+  --bsd-ai-border: rgba(16, 185, 129, 0.35);
+  --bsd-ai-label: #059669;
+  --bsd-offline-bg: #FFFBEB;
+  --bsd-offline-border: rgba(217, 119, 6, 0.3);
+  --bsd-offline-error: #BE123C;
   --bsd-brand-bintang: #090D16;
   --bsd-brand-support: #0284C7;
   --bsd-trigger-bg: #FFFFFF;
@@ -552,9 +564,12 @@ export const WIDGET_CSS = `
   font-size: 13.5px;
   line-height: 1.45;
   word-break: break-word;
-  animation: slide-up 0.22s ease-out;
   position: relative;
   transition: background-color 0.3s ease, border-color 0.3s ease, color 0.3s ease;
+}
+
+.bsd-bubble.bsd-bubble-enter {
+  animation: slide-up 0.22s ease-out;
 }
 
 @keyframes slide-up {
@@ -576,6 +591,136 @@ export const WIDGET_CSS = `
   border: 1px solid var(--bsd-agent-border);
   color: var(--bsd-agent-text);
   border-bottom-left-radius: 4px;
+}
+
+.bsd-bubble.ai {
+  align-self: flex-start;
+  background: var(--bsd-ai-bg);
+  border: 1px solid var(--bsd-ai-border);
+  color: var(--bsd-agent-text);
+  border-bottom-left-radius: 4px;
+}
+
+.bsd-ai-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--bsd-ai-label);
+  margin-bottom: 4px;
+}
+
+.bsd-typing-bubble {
+  align-self: flex-start;
+  background: var(--bsd-ai-bg);
+  border: 1px solid var(--bsd-ai-border);
+  border-radius: 16px;
+  border-bottom-left-radius: 4px;
+  padding: 10px 14px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--bsd-text-muted);
+}
+
+.bsd-typing-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.bsd-typing-dots span {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--bsd-ai-label);
+  animation: bsd-dot-bounce 1.2s infinite ease-in-out;
+}
+
+.bsd-typing-dots span:nth-child(2) {
+  animation-delay: 0.2s;
+}
+
+.bsd-typing-dots span:nth-child(3) {
+  animation-delay: 0.4s;
+}
+
+@keyframes bsd-dot-bounce {
+  0%, 80%, 100% { opacity: 0.35; transform: translateY(0); }
+  40% { opacity: 1; transform: translateY(-3px); }
+}
+
+.bsd-offline-card {
+  background: var(--bsd-offline-bg);
+  border: 1px solid var(--bsd-offline-border);
+  border-radius: 14px;
+  padding: 12px 14px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--bsd-text);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.bsd-offline-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.bsd-offline-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--bsd-text-muted);
+}
+
+.bsd-offline-input {
+  width: 100%;
+  min-height: 40px;
+  padding: 8px 11px;
+  border-radius: 10px;
+  background: var(--bsd-textarea-bg);
+  border: 1px solid var(--bsd-textarea-border);
+  color: var(--bsd-textarea-text);
+  font-size: 12.5px;
+  font-family: inherit;
+  outline: none;
+}
+
+.bsd-offline-input:focus {
+  border-color: var(--bsd-primary);
+}
+
+.bsd-offline-submit {
+  min-height: 44px;
+  padding: 9px 14px;
+  border-radius: 10px;
+  border: none;
+  background: linear-gradient(135deg, #10B981 0%, #059669 100%);
+  color: #FFFFFF;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.bsd-offline-submit:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.bsd-offline-error {
+  font-size: 11.5px;
+  color: var(--bsd-offline-error);
+}
+
+.bsd-offline-success {
+  font-size: 12px;
+  color: var(--bsd-ai-label);
+  font-weight: 500;
 }
 
 .bsd-bubble.system {

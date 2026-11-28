@@ -1,11 +1,22 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import { ChatMessage, InitSessionResponse, SSEAgentReadEvent, SSEMessageEvent } from '@bintangstudio/livechat-sdk';
+import {
+  ChatMessage,
+  ChatMode,
+  InitSessionResponse,
+  RelayState,
+  SSEAgentReadEvent,
+  SSEAiTypingEvent,
+  SSEOfflineModeEvent,
+  SSESessionModeEvent,
+} from '@bintangstudio/livechat-sdk';
+import { getWidgetStrings, WidgetStrings } from './i18n.js';
 import { playNotificationSound } from './sound.js';
 import { WIDGET_CSS } from './styles.js';
 import { WidgetOptions } from './types.js';
 
 export class BsdLiveChatWidget {
   private options: Required<WidgetOptions>;
+  private strings: WidgetStrings;
   private hostEl: HTMLElement | null = null;
   private shadow: ShadowRoot | null = null;
 
@@ -19,14 +30,27 @@ export class BsdLiveChatWidget {
   private isConnecting: boolean = false;
   private currentTheme: 'dark' | 'light' = 'dark';
 
+  // AI & Mode Offline state
+  private aiEnabled: boolean = false;
+  private assistantName: string = '';
+  private chatMode: ChatMode = 'human';
+  private relayState: RelayState = 'idle';
+  private isAiTyping: boolean = false;
+  private isOfflineMode: boolean = false;
+  private awayMessage: string = '';
+  private offlineSubmitted: boolean = false;
+  private offlineSubmitting: boolean = false;
+  private offlineErrorText: string = '';
+  private lastSyncAt: number = 0;
+  private hasInitialRender: boolean = false;
+
   constructor(options: WidgetOptions) {
+    this.strings = getWidgetStrings(options.lang || 'id');
     this.options = {
       gatewayUrl: options.gatewayUrl.replace(/\/+$/, ''),
       channelId: options.channelId || 'default',
       businessName: options.businessName || 'Bintang Studio Support',
-      welcomeMessage:
-        options.welcomeMessage ||
-        'Halo! Selamat datang di layanan bantuan kami. Silakan tinggalkan pertanyaan Anda, tim kami akan merespons langsung.',
+      welcomeMessage: options.welcomeMessage || this.strings.defaultWelcome,
       theme: options.theme || 'auto',
       logoUrl: options.logoUrl || '',
       position: options.position || 'bottom-right',
@@ -34,6 +58,8 @@ export class BsdLiveChatWidget {
       autoOpenDelayMs: options.autoOpenDelayMs || 0,
       soundEnabled: options.soundEnabled ?? true,
     };
+    this.assistantName = this.strings.assistantDefaultName;
+    this.awayMessage = this.strings.defaultAway;
     this.currentTheme = this.resolveInitialTheme();
   }
 
@@ -43,7 +69,6 @@ export class BsdLiveChatWidget {
       if (saved === 'dark' || saved === 'light') return saved;
       if (this.options.theme === 'light') return 'light';
       if (this.options.theme === 'dark') return 'dark';
-      // Auto
       if (document.documentElement.classList.contains('dark')) return 'dark';
       if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) return 'dark';
     }
@@ -67,15 +92,36 @@ export class BsdLiveChatWidget {
   }
 
   private updateThemeButton(): void {
-    const btn = this.shadow?.querySelector('.bsd-theme-toggle') as HTMLButtonElement;
+    const btn = this.shadow?.querySelector('.bsd-theme-toggle') as HTMLButtonElement | null;
     if (!btn) return;
-    const isEn = this.options.lang === 'en';
     if (this.currentTheme === 'dark') {
-      btn.title = isEn ? 'Switch to Light Mode' : 'Beralih ke Mode Terang';
+      btn.title = this.strings.themeToLight;
       btn.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"/><path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/></svg>`;
     } else {
-      btn.title = isEn ? 'Switch to Dark Mode' : 'Beralih ke Mode Gelap';
+      btn.title = this.strings.themeToDark;
       btn.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>`;
+    }
+  }
+
+  private getHeaderStatusText(): string {
+    if (this.isOfflineMode || this.relayState === 'offline') {
+      return this.strings.statusOffline;
+    }
+    if (this.aiEnabled && this.chatMode === 'ai') {
+      return this.strings.statusAssistantActive;
+    }
+    return this.strings.statusConnectedWa;
+  }
+
+  private updateHeaderStatus(): void {
+    const statusText = this.getHeaderStatusText();
+    const pEl = this.shadow?.querySelector('.bsd-header-info p');
+    if (pEl && pEl.textContent !== statusText) {
+      pEl.textContent = statusText;
+    }
+    const dotEl = this.shadow?.querySelector('.bsd-avatar-online') as HTMLElement | null;
+    if (dotEl && dotEl.title !== statusText) {
+      dotEl.title = statusText;
     }
   }
 
@@ -84,40 +130,38 @@ export class BsdLiveChatWidget {
    */
   async mount(): Promise<void> {
     if (typeof window === 'undefined') return;
-
-    // Prevent double mount
     if (document.getElementById('bsd-livechat-root')) return;
 
     this.hostEl = document.createElement('div');
     this.hostEl.id = 'bsd-livechat-root';
+    this.hostEl.dataset.widgetVersion = '2.1.2';
     this.hostEl.style.pointerEvents = 'none';
     document.body.appendChild(this.hostEl);
 
     this.shadow = this.hostEl.attachShadow({ mode: 'open' });
 
-    // Inject Scoped Stylesheet into Shadow DOM
     const styleEl = document.createElement('style');
     styleEl.textContent = WIDGET_CSS;
     this.shadow.appendChild(styleEl);
 
-    // Render HTML Skeleton
     this.renderSkeleton();
-
-    // Setup Local Storage & Init Session
     this.initClientIds();
     await this.initSession();
 
-    // Auto open if configured
     if (this.options.autoOpenDelayMs > 0) {
       setTimeout(() => this.setOpen(true), this.options.autoOpenDelayMs);
     }
 
-    // Resilient auto-sync every 6 seconds when chat window is open
+    // Fallback sync only when SSE is not actively open (zero polling while SSE is healthy)
     setInterval(() => {
-      if (this.isOpen) {
+      if (!this.isOpen) return;
+      const sseOpen =
+        typeof EventSource !== 'undefined' &&
+        this.eventSource?.readyState === EventSource.OPEN;
+      if (!sseOpen) {
         this.syncMessages();
       }
-    }, 6000);
+    }, 15000);
   }
 
   private initClientIds(): void {
@@ -130,6 +174,28 @@ export class BsdLiveChatWidget {
     const channelKey = this.options.channelId || 'default';
     this.sessionId = localStorage.getItem(`bsd_chat_session_${channelKey}`) || '';
     this.sessionToken = localStorage.getItem(`bsd_chat_token_${channelKey}`) || '';
+  }
+
+  private applySessionMetadata(data: InitSessionResponse): void {
+    if (typeof data.ai_enabled === 'boolean') {
+      this.aiEnabled = data.ai_enabled;
+    }
+    if (data.assistant_name) {
+      this.assistantName = data.assistant_name;
+    }
+    if (data.chat_mode) {
+      this.chatMode = data.chat_mode;
+    }
+    if (data.relay_state) {
+      this.relayState = data.relay_state;
+      if (data.relay_state === 'offline') {
+        this.isOfflineMode = true;
+      }
+    }
+    if (data.away_message) {
+      this.awayMessage = data.away_message;
+    }
+    this.updateHeaderStatus();
   }
 
   private async initSession(): Promise<void> {
@@ -154,7 +220,6 @@ export class BsdLiveChatWidget {
 
       if (!res.ok) {
         if (res.status === 403) {
-          console.warn(`[BsdLiveChat] Domain "${window.location.hostname}" belum didaftarkan pada Merchant Console untuk saluran ini.`);
           const container = this.shadow?.querySelector('.bsd-chat-container');
           if (container) (container as HTMLElement).style.display = 'none';
         }
@@ -170,7 +235,6 @@ export class BsdLiveChatWidget {
         localStorage.setItem(`bsd_chat_token_${channelKey}`, this.sessionToken);
       }
 
-      // Dynamically sync business name & welcome message from channel
       if (data.business_name) {
         this.options.businessName = data.business_name;
         const headerInfoEl = this.shadow?.querySelector('.bsd-header-info');
@@ -181,7 +245,7 @@ export class BsdLiveChatWidget {
             if (!brandTitle) {
               const h4 = headerInfoEl.querySelector('h4');
               if (h4) {
-                h4.outerHTML = `<div class="bsd-brand-title"><span class="bsd-brand-bintang">B</span><span class="bsd-brand-studio"> SD</span> <span class="bsd-brand-support">Support</span></div>`;
+                h4.outerHTML = `<div class="bsd-brand-title"><span class="bsd-brand-bintang">Bintang</span><span class="bsd-brand-studio">Studio</span> <span class="bsd-brand-support">Support</span></div>`;
               }
             }
           } else {
@@ -197,20 +261,18 @@ export class BsdLiveChatWidget {
           }
         }
       }
+
+      this.applySessionMetadata(data);
+
       if (data.welcome_message) {
         this.options.welcomeMessage = data.welcome_message;
-        if (this.messages.length === 0) {
-          this.renderMessages();
-        }
       }
 
-      // Restore History
       if (data.history && data.history.length > 0) {
         this.messages = data.history;
-        this.renderMessages();
       }
 
-      // Connect to Real-time SSE
+      this.renderMessages({ forceScrollBottom: true });
       this.connectSSE();
     } catch (err) {
       console.warn('[BsdLiveChat] Failed to connect to chat gateway:', err);
@@ -234,10 +296,11 @@ export class BsdLiveChatWidget {
 
     const onMessageHandler = (e: MessageEvent) => {
       try {
-        const payload: any = JSON.parse(e.data);
-        const msg: ChatMessage = payload.message || payload;
-        if (msg && msg.text && msg.sender === 'agent') {
-          this.handleIncomingAgentMessage(msg);
+        const payload = JSON.parse(e.data) as { message?: ChatMessage } & Partial<ChatMessage>;
+        const msg: ChatMessage | undefined = payload.message || (payload as ChatMessage);
+        if (msg && msg.text && (msg.sender === 'agent' || msg.sender === 'ai' || msg.sender === 'system')) {
+          this.isAiTyping = false;
+          this.handleIncomingMessage(msg);
         }
       } catch (err) {
         console.error('[BsdLiveChat] SSE message parse error:', err);
@@ -249,7 +312,7 @@ export class BsdLiveChatWidget {
 
     this.eventSource.addEventListener('agent_read', (e: MessageEvent) => {
       try {
-        const payload: SSEAgentReadEvent = JSON.parse(e.data);
+        const payload = JSON.parse(e.data) as SSEAgentReadEvent;
         if (payload.message_ids && payload.message_ids.length > 0) {
           this.handleAgentReadReceipt(payload.message_ids);
         }
@@ -258,18 +321,61 @@ export class BsdLiveChatWidget {
       }
     });
 
-    this.eventSource.onerror = (err) => {
-      // Auto-sync fallback on SSE disconnect
-      this.syncMessages();
+    this.eventSource.addEventListener('ai_typing', (e: MessageEvent) => {
+      try {
+        const payload = JSON.parse(e.data) as SSEAiTypingEvent;
+        this.isAiTyping = Boolean(payload.typing);
+        if (payload.assistant_name) {
+          this.assistantName = payload.assistant_name;
+        }
+        this.renderMessages({ forceScrollBottom: false });
+      } catch {
+        // Ignore parse error
+      }
+    });
+
+    this.eventSource.addEventListener('session_mode', (e: MessageEvent) => {
+      try {
+        const payload = JSON.parse(e.data) as SSESessionModeEvent;
+        this.chatMode = payload.chat_mode;
+        this.relayState = payload.relay_state;
+        if (payload.relay_state === 'offline') {
+          this.isOfflineMode = true;
+        }
+        this.updateHeaderStatus();
+      } catch {
+        // Ignore parse error
+      }
+    });
+
+    this.eventSource.addEventListener('offline_mode', (e: MessageEvent) => {
+      try {
+        const payload = JSON.parse(e.data) as SSEOfflineModeEvent;
+        this.isAiTyping = false;
+        this.isOfflineMode = true;
+        this.relayState = 'offline';
+        if (payload.away_message) {
+          this.awayMessage = payload.away_message;
+        }
+        this.updateHeaderStatus();
+        this.renderMessages({ forceScrollBottom: false });
+      } catch {
+        // Ignore parse error
+      }
+    });
+
+    this.eventSource.onerror = () => {
+      if (Date.now() - this.lastSyncAt >= 10000) {
+        this.syncMessages();
+      }
     };
   }
 
-  private handleIncomingAgentMessage(msg: ChatMessage): void {
-    // Avoid duplicates
+  private handleIncomingMessage(msg: ChatMessage): void {
     if (this.messages.some((m) => m.id === msg.id)) return;
 
     this.messages.push(msg);
-    this.renderMessages();
+    this.renderMessages({ forceScrollBottom: false });
 
     if (this.options.soundEnabled) {
       playNotificationSound();
@@ -290,7 +396,7 @@ export class BsdLiveChatWidget {
       }
     }
     if (updated) {
-      this.renderMessages();
+      this.renderMessages({ forceScrollBottom: false });
     }
   }
 
@@ -300,7 +406,6 @@ export class BsdLiveChatWidget {
     const cleanText = text.trim();
     const localId = `msg_local_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
 
-    // Optimistic UI update
     const optimisticMsg: ChatMessage = {
       id: localId,
       sessionId: this.sessionId,
@@ -311,7 +416,7 @@ export class BsdLiveChatWidget {
     };
 
     this.messages.push(optimisticMsg);
-    this.renderMessages();
+    this.renderMessages({ forceScrollBottom: true });
 
     try {
       const headers: Record<string, string> = { 'Content-Type': 'application/json' };
@@ -331,8 +436,6 @@ export class BsdLiveChatWidget {
       });
 
       if (res.status === 401) {
-        // H2: Session expired or invalid session token -> Auto renew session and retry
-        console.warn('[BsdLiveChat] Session expired or invalid token. Auto-renewing session...');
         const channelKey = this.options.channelId || 'default';
         localStorage.removeItem(`bsd_chat_session_${channelKey}`);
         localStorage.removeItem(`bsd_chat_token_${channelKey}`);
@@ -341,13 +444,12 @@ export class BsdLiveChatWidget {
         await this.initSession();
 
         if (this.sessionId && this.sessionToken) {
-          const retryHeaders: Record<string, string> = {
-            'Content-Type': 'application/json',
-            'X-Session-Token': this.sessionToken,
-          };
           const retryRes = await fetch(`${this.options.gatewayUrl}/api/v1/client/message`, {
             method: 'POST',
-            headers: retryHeaders,
+            headers: {
+              'Content-Type': 'application/json',
+              'X-Session-Token': this.sessionToken,
+            },
             body: JSON.stringify({
               session_id: this.sessionId,
               session_token: this.sessionToken,
@@ -357,7 +459,7 @@ export class BsdLiveChatWidget {
           });
           if (retryRes.ok) {
             optimisticMsg.status = 'sent';
-            this.renderMessages();
+            this.renderMessages({ forceScrollBottom: false });
             return;
           }
         }
@@ -366,19 +468,65 @@ export class BsdLiveChatWidget {
 
       if (!res.ok) {
         if (res.status === 403) {
-          console.warn(`[BsdLiveChat] Domain "${window.location.hostname}" belum didaftarkan pada Merchant Console untuk saluran ini.`);
           const container = this.shadow?.querySelector('.bsd-chat-container');
           if (container) (container as HTMLElement).style.display = 'none';
         }
         throw new Error(`HTTP ${res.status}`);
       }
 
-      optimisticMsg.status = 'sent';
-      this.renderMessages();
+      const respData = (await res.json()) as { status?: string };
+      optimisticMsg.status = respData.status === 'offline_held' ? 'held' : 'sent';
+      if (respData.status === 'offline_held') {
+        this.isOfflineMode = true;
+        this.relayState = 'offline';
+        this.updateHeaderStatus();
+      }
+      this.renderMessages({ forceScrollBottom: false });
     } catch (err) {
       console.error('[BsdLiveChat] Failed to send message:', err);
       optimisticMsg.status = 'failed';
-      this.renderMessages();
+      this.renderMessages({ forceScrollBottom: false });
+    }
+  }
+
+  private async submitOfflineContact(name: string, contact: string): Promise<void> {
+    if (!name.trim() || !contact.trim()) {
+      this.offlineErrorText = this.strings.offlineValidationError;
+      this.renderMessages({ forceScrollBottom: false });
+      return;
+    }
+
+    this.offlineErrorText = '';
+    this.offlineSubmitting = true;
+    this.renderMessages({ forceScrollBottom: false });
+
+    try {
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (this.sessionToken) {
+        headers['X-Session-Token'] = this.sessionToken;
+      }
+
+      const res = await fetch(`${this.options.gatewayUrl}/api/v1/client/offline-contact`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          session_id: this.sessionId,
+          session_token: this.sessionToken || undefined,
+          visitor_name: name.trim(),
+          visitor_contact: contact.trim(),
+        }),
+      });
+
+      if (!res.ok) {
+        this.offlineErrorText = this.strings.offlineSaveError;
+      } else {
+        this.offlineSubmitted = true;
+      }
+    } catch {
+      this.offlineErrorText = this.strings.offlineSaveError;
+    } finally {
+      this.offlineSubmitting = false;
+      this.renderMessages({ forceScrollBottom: false });
     }
   }
 
@@ -394,9 +542,8 @@ export class BsdLiveChatWidget {
       this.updateBadge();
       this.scrollBottom();
       this.syncMessages();
-      // Focus textarea
       setTimeout(() => {
-        const textarea = this.shadow?.querySelector('.bsd-textarea') as HTMLTextAreaElement;
+        const textarea = this.shadow?.querySelector('.bsd-textarea') as HTMLTextAreaElement | null;
         textarea?.focus();
       }, 200);
     } else {
@@ -405,9 +552,25 @@ export class BsdLiveChatWidget {
     }
   }
 
+  private getMessagesSignature(messages: ChatMessage[]): string {
+    return messages.map((m) => `${m.id}:${m.status || ''}:${m.text.length}`).join('|');
+  }
+
+  private isNearBottom(list: Element): boolean {
+    return list.scrollHeight - list.scrollTop - list.clientHeight < 80;
+  }
+
   private async syncMessages(): Promise<void> {
     if (!this.sessionId || this.isConnecting) return;
+    this.lastSyncAt = Date.now();
     try {
+      const prevSig = this.getMessagesSignature(this.messages);
+      const prevCount = this.messages.length;
+      const prevOffline = this.isOfflineMode;
+      const prevAway = this.awayMessage;
+      const prevAssistant = this.assistantName;
+      const prevWelcome = this.options.welcomeMessage;
+
       const res = await fetch(`${this.options.gatewayUrl}/api/v1/client/session`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -428,10 +591,30 @@ export class BsdLiveChatWidget {
             localStorage.setItem(`bsd_chat_token_${channelKey}`, this.sessionToken);
           }
         }
+        this.applySessionMetadata(data);
+        if (data.welcome_message) {
+          this.options.welcomeMessage = data.welcome_message;
+        }
+
+        let nextMessages = this.messages;
         if (data.history && data.history.length > 0) {
-          const prevCount = this.messages.length;
-          this.messages = data.history;
-          this.renderMessages();
+          const serverIds = new Set(data.history.map((m) => m.id));
+          const pendingLocal = this.messages.filter(
+            (m) => (m.status === 'queued' || m.status === 'failed') && !serverIds.has(m.id)
+          );
+          nextMessages = [...data.history, ...pendingLocal];
+        }
+
+        const nextSig = this.getMessagesSignature(nextMessages);
+        const metadataChanged =
+          this.isOfflineMode !== prevOffline ||
+          this.awayMessage !== prevAway ||
+          this.assistantName !== prevAssistant ||
+          this.options.welcomeMessage !== prevWelcome;
+
+        if (nextSig !== prevSig || metadataChanged) {
+          this.messages = nextMessages;
+          this.renderMessages({ forceScrollBottom: false });
           if (!this.isOpen && this.messages.length > prevCount) {
             this.unreadCount += this.messages.length - prevCount;
             this.updateBadge();
@@ -444,7 +627,7 @@ export class BsdLiveChatWidget {
   }
 
   private updateBadge(): void {
-    const badgeEl = this.shadow?.querySelector('.bsd-badge') as HTMLElement;
+    const badgeEl = this.shadow?.querySelector('.bsd-badge') as HTMLElement | null;
     if (!badgeEl) return;
 
     if (this.unreadCount > 0) {
@@ -469,76 +652,68 @@ export class BsdLiveChatWidget {
 
     const container = document.createElement('div');
     const isLight = this.currentTheme === 'light';
-    container.className = `bsd-chat-container ${this.options.position === 'bottom-left' ? 'pos-left' : ''
-      } ${isLight ? 'theme-light' : ''}`;
+    container.className = `bsd-chat-container ${
+      this.options.position === 'bottom-left' ? 'pos-left' : ''
+    } ${isLight ? 'theme-light' : ''}`;
 
-    const isEn = this.options.lang === 'en';
-    const statusText = isEn ? 'Connected via WhatsApp' : 'Terhubung via WhatsApp';
-    const closeTitle = isEn ? 'Close Chat' : 'Tutup Chat';
-    const placeholderText = isEn ? 'Type your message...' : 'Ketik pesan Anda...';
-    const sendTitle = isEn ? 'Send' : 'Kirim';
-    const triggerTitle = isEn ? 'Live WhatsApp Support' : 'Bantuan WhatsApp';
-    const welcomeHeaderTitle = isEn ? 'Official Support Desk' : 'Pusat Bantuan Resmi';
-    const themeToggleTitle = this.currentTheme === 'dark'
-      ? (isEn ? 'Switch to Light Mode' : 'Beralih ke Mode Terang')
-      : (isEn ? 'Switch to Dark Mode' : 'Beralih ke Mode Gelap');
+    const statusText = this.getHeaderStatusText();
+    const themeToggleTitle =
+      this.currentTheme === 'dark' ? this.strings.themeToLight : this.strings.themeToDark;
 
-    const themeIconSvg = this.currentTheme === 'dark'
-      ? `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"/><path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/></svg>`
-      : `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>`;
+    const themeIconSvg =
+      this.currentTheme === 'dark'
+        ? `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"/><path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/></svg>`
+        : `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>`;
 
     container.innerHTML = `
-      <!-- Chat Window -->
       <div class="bsd-chat-window">
-        <!-- Header -->
         <div class="bsd-header">
           <div class="bsd-header-left">
-            <!-- Avatar Container with Blinking Online Status Indicator -->
             <div class="bsd-avatar-container">
               <div class="bsd-avatar-emblem">
-                ${this.options.logoUrl
-        ? `<img src="${this.options.logoUrl}" alt="Bintang Studio LiveChat" class="bsd-avatar-img" onerror="this.style.display='none'; if (this.nextElementSibling) this.nextElementSibling.style.display='block';" />
+                ${
+                  this.options.logoUrl
+                    ? `<img src="${this.options.logoUrl}" alt="Bintang Studio LiveChat" class="bsd-avatar-img" onerror="this.style.display='none'; if (this.nextElementSibling) this.nextElementSibling.style.display='block';" />
                        <svg class="bsd-avatar-fallback" style="display:none;" viewBox="0 0 24 24"><path d="M12 2L14.4 9.6L22 12L14.4 14.4L12 22L9.6 14.4L2 12L9.6 9.6L12 2Z"/></svg>`
-        : `<svg class="bsd-avatar-fallback" viewBox="0 0 24 24"><path d="M12 2L14.4 9.6L22 12L14.4 14.4L12 22L9.6 14.4L2 12L9.6 9.6L12 2Z"/></svg>`
-      }
+                    : `<svg class="bsd-avatar-fallback" viewBox="0 0 24 24"><path d="M12 2L14.4 9.6L22 12L14.4 14.4L12 22L9.6 14.4L2 12L9.6 9.6L12 2Z"/></svg>`
+                }
               </div>
-              <span class="bsd-avatar-online" title="${statusText}"></span>
+              <span class="bsd-avatar-online" title="${this.escapeHtml(statusText)}"></span>
             </div>
 
             <div class="bsd-header-info">
-              ${!this.options.businessName || this.options.businessName.includes('Bintang Studio')
-        ? `<div class="bsd-brand-title"><span class="bsd-brand-bintang">Bintang</span><span class="bsd-brand-studio">Studio</span> <span class="bsd-brand-support">Support</span></div>`
-        : `<h4>${this.options.businessName}</h4>`
-      }
-              <p>${statusText}</p>
+              ${
+                !this.options.businessName || this.options.businessName.includes('Bintang Studio')
+                  ? `<div class="bsd-brand-title"><span class="bsd-brand-bintang">Bintang</span><span class="bsd-brand-studio">Studio</span> <span class="bsd-brand-support">Support</span></div>`
+                  : `<h4>${this.escapeHtml(this.options.businessName)}</h4>`
+              }
+              <p>${this.escapeHtml(statusText)}</p>
             </div>
           </div>
 
           <div class="bsd-header-actions">
-            <button class="bsd-icon-btn bsd-theme-toggle" title="${themeToggleTitle}">
+            <button class="bsd-icon-btn bsd-theme-toggle" title="${this.escapeHtml(themeToggleTitle)}">
               ${themeIconSvg}
             </button>
-            <button class="bsd-icon-btn bsd-close-btn" title="${closeTitle}">
+            <button class="bsd-icon-btn bsd-close-btn" title="${this.escapeHtml(this.strings.closeChat)}">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
             </button>
           </div>
         </div>
 
-        <!-- Messages List -->
         <div class="bsd-messages-list">
           <div class="bsd-welcome-card">
             <div class="bsd-welcome-header">
               <svg viewBox="0 0 24 24"><path d="M12 2L14.4 9.6L22 12L14.4 14.4L12 22L9.6 14.4L2 12L9.6 9.6L12 2Z"/></svg>
-              <span>${welcomeHeaderTitle}</span>
+              <span>${this.escapeHtml(this.strings.welcomeHeader)}</span>
             </div>
-            ${this.escapeHtml(this.options.welcomeMessage)}
+            <div class="bsd-welcome-body">${this.escapeHtml(this.options.welcomeMessage)}</div>
           </div>
         </div>
 
-        <!-- Input Area -->
         <div class="bsd-input-wrap">
-          <textarea class="bsd-textarea" placeholder="${placeholderText}" rows="1"></textarea>
-          <button class="bsd-send-btn" title="${sendTitle}">
+          <textarea class="bsd-textarea" placeholder="${this.escapeHtml(this.strings.placeholder)}" rows="1"></textarea>
+          <button class="bsd-send-btn" title="${this.escapeHtml(this.strings.send)}">
             <svg viewBox="0 0 24 24"><path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/></svg>
           </button>
         </div>
@@ -547,13 +722,13 @@ export class BsdLiveChatWidget {
         </div>
       </div>
 
-      <!-- Trigger Button (Dual-Brand Trust with Corner WhatsApp Badge) -->
-      <button class="bsd-trigger-btn" title="${triggerTitle}">
+      <button class="bsd-trigger-btn" title="${this.escapeHtml(this.strings.triggerTitle)}">
         <div class="bsd-trigger-icon-chat">
-          ${this.options.logoUrl
-            ? `<img src="${this.options.logoUrl}" alt="LiveChat" class="bsd-trigger-img" onerror="this.style.display='none'; if (this.nextElementSibling) (this.nextElementSibling as HTMLElement).style.display='block';" />
-               <svg class="bsd-trigger-svg-fallback" style="display:none;" viewBox="0 0 24 24"><path d="M12 2L14.4 9.6L22 12L14.4 14.4L12 22L9.6 14.4L2 12L9.6 9.6L12 2Z"/></svg>`
-            : `<svg class="bsd-trigger-svg-fallback" viewBox="0 0 24 24"><path d="M12 2L14.4 9.6L22 12L14.4 14.4L12 22L9.6 14.4L2 12L9.6 9.6L12 2Z"/></svg>`
+          ${
+            this.options.logoUrl
+              ? `<img src="${this.options.logoUrl}" alt="LiveChat" class="bsd-trigger-img" onerror="this.style.display='none'; if (this.nextElementSibling) (this.nextElementSibling as HTMLElement).style.display='block';" />
+                 <svg class="bsd-trigger-svg-fallback" style="display:none;" viewBox="0 0 24 24"><path d="M12 2L14.4 9.6L22 12L14.4 14.4L12 22L9.6 14.4L2 12L9.6 9.6L12 2Z"/></svg>`
+              : `<svg class="bsd-trigger-svg-fallback" viewBox="0 0 24 24"><path d="M12 2L14.4 9.6L22 12L14.4 14.4L12 22L9.6 14.4L2 12L9.6 9.6L12 2Z"/></svg>`
           }
         </div>
         <div class="bsd-trigger-icon-close">
@@ -568,7 +743,6 @@ export class BsdLiveChatWidget {
 
     this.shadow.appendChild(container);
 
-    // Event Listeners
     const triggerBtn = container.querySelector('.bsd-trigger-btn') as HTMLElement;
     const closeBtn = container.querySelector('.bsd-close-btn') as HTMLElement;
     const themeBtn = container.querySelector('.bsd-theme-toggle') as HTMLElement;
@@ -596,71 +770,229 @@ export class BsdLiveChatWidget {
       }
     });
 
-    // Auto resize textarea
     textarea.addEventListener('input', () => {
       textarea.style.height = '44px';
       textarea.style.height = `${Math.min(textarea.scrollHeight, 100)}px`;
     });
   }
 
-  private renderMessages(): void {
-    const list = this.shadow?.querySelector('.bsd-messages-list');
-    if (!list) return;
+  private buildCheckHtml(msg: ChatMessage): string {
+    if (msg.sender !== 'visitor') return '';
+    if (msg.status === 'read') {
+      return `
+        <svg class="bsd-check-icon read" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+          <path d="M1 12l4 4L15 4M7 12l4 4L21 4"/>
+        </svg>
+      `;
+    }
+    if (msg.status === 'sent' || msg.status === 'delivered') {
+      return `
+        <svg class="bsd-check-icon sent" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M20 6L9 17l-5-5"/>
+        </svg>
+      `;
+    }
+    return '';
+  }
 
-    const isEn = this.options.lang === 'en';
-    const welcomeHeaderTitle = isEn ? 'Official Support Desk' : 'Pusat Bantuan Resmi';
+  private createMessageBubble(msg: ChatMessage, animate: boolean = false): HTMLElement {
+    const bubble = document.createElement('div');
+    bubble.className = animate
+      ? `bsd-bubble ${msg.sender} bsd-bubble-enter`
+      : `bsd-bubble ${msg.sender}`;
+    bubble.dataset.msgId = msg.id;
+    bubble.dataset.status = msg.status || '';
 
-    // Retain welcome card
-    list.innerHTML = `
-      <div class="bsd-welcome-card">
-        <div class="bsd-welcome-header">
-          <svg viewBox="0 0 24 24"><path d="M12 2L14.4 9.6L22 12L14.4 14.4L12 22L9.6 14.4L2 12L9.6 9.6L12 2Z"/></svg>
-          <span>${welcomeHeaderTitle}</span>
-        </div>
-        ${this.escapeHtml(this.options.welcomeMessage)}
+    const timeStr = new Date(msg.timestamp).toLocaleTimeString([], {
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+
+    const aiLabel = this.assistantName || this.strings.assistantDefaultName;
+    const aiLabelHtml =
+      msg.sender === 'ai' ? `<div class="bsd-ai-badge">${this.escapeHtml(aiLabel)}</div>` : '';
+
+    bubble.innerHTML = `
+      ${aiLabelHtml}
+      <div class="bsd-bubble-text">${this.escapeHtml(msg.text)}</div>
+      <div class="bsd-meta-row">
+        <span>${timeStr}</span>
+        ${this.buildCheckHtml(msg)}
       </div>
     `;
+    return bubble;
+  }
 
-    for (const msg of this.messages) {
-      const bubble = document.createElement('div');
-      bubble.className = `bsd-bubble ${msg.sender}`;
+  private renderMessages(options?: { forceScrollBottom?: boolean }): void {
+    const list = this.shadow?.querySelector('.bsd-messages-list') as HTMLElement | null;
+    if (!list) return;
 
-      const timeStr = new Date(msg.timestamp).toLocaleTimeString([], {
-        hour: '2-digit',
-        minute: '2-digit',
-      });
+    const wasNearBottom = this.isNearBottom(list);
+    let hasNewContent = false;
 
-      let checkHtml = '';
-      if (msg.sender === 'visitor') {
-        if (msg.status === 'read') {
-          // Double cyan/blue check mark (Read by CS)
-          checkHtml = `
-            <svg class="bsd-check-icon read" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
-              <path d="M1 12l4 4L15 4M7 12l4 4L21 4"/>
-            </svg>
-          `;
-        } else if (msg.status === 'sent' || msg.status === 'delivered') {
-          // Single check mark
-          checkHtml = `
-            <svg class="bsd-check-icon sent" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <path d="M20 6L9 17l-5-5"/>
-            </svg>
-          `;
-        }
-      }
-
-      bubble.innerHTML = `
-        <div class="bsd-bubble-text">${this.escapeHtml(msg.text)}</div>
-        <div class="bsd-meta-row">
-          <span>${timeStr}</span>
-          ${checkHtml}
+    // 1. Ensure welcome card exists & update only if welcome text changed
+    let welcomeCard = list.querySelector('.bsd-welcome-card') as HTMLElement | null;
+    if (!welcomeCard) {
+      welcomeCard = document.createElement('div');
+      welcomeCard.className = 'bsd-welcome-card';
+      welcomeCard.innerHTML = `
+        <div class="bsd-welcome-header">
+          <svg viewBox="0 0 24 24"><path d="M12 2L14.4 9.6L22 12L14.4 14.4L12 22L9.6 14.4L2 12L9.6 9.6L12 2Z"/></svg>
+          <span>${this.escapeHtml(this.strings.welcomeHeader)}</span>
         </div>
+        <div class="bsd-welcome-body">${this.escapeHtml(this.options.welcomeMessage)}</div>
       `;
-
-      list.appendChild(bubble);
+      list.prepend(welcomeCard);
+    } else {
+      const bodyEl = welcomeCard.querySelector('.bsd-welcome-body') as HTMLElement | null;
+      const escapedWelcome = this.escapeHtml(this.options.welcomeMessage);
+      if (bodyEl && bodyEl.innerHTML !== escapedWelcome) {
+        bodyEl.innerHTML = escapedWelcome;
+      }
     }
 
-    this.scrollBottom();
+    // 2. Keyed reconciliation for message bubbles (never recreate unchanged nodes)
+    const existingMap = new Map<string, HTMLElement>();
+    list.querySelectorAll('.bsd-bubble[data-msg-id]').forEach((node) => {
+      const el = node as HTMLElement;
+      const id = el.dataset.msgId;
+      if (id) existingMap.set(id, el);
+    });
+
+    const targetIds = new Set(this.messages.map((m) => m.id));
+    for (const [id, el] of existingMap) {
+      if (!targetIds.has(id)) {
+        el.remove();
+        existingMap.delete(id);
+      }
+    }
+
+    const typingNode = list.querySelector('.bsd-typing-bubble') as HTMLElement | null;
+    const offlineNode = list.querySelector('.bsd-offline-card') as HTMLElement | null;
+    const footerAnchor = typingNode || offlineNode;
+    const aiLabel = this.assistantName || this.strings.assistantDefaultName;
+
+    for (const msg of this.messages) {
+      const existing = existingMap.get(msg.id);
+      if (existing) {
+        const nextStatus = msg.status || '';
+        if (existing.dataset.status !== nextStatus) {
+          existing.dataset.status = nextStatus;
+          const metaRow = existing.querySelector('.bsd-meta-row');
+          if (metaRow) {
+            const oldIcon = metaRow.querySelector('.bsd-check-icon');
+            if (oldIcon) oldIcon.remove();
+            const checkHtml = this.buildCheckHtml(msg);
+            if (checkHtml) {
+              metaRow.insertAdjacentHTML('beforeend', checkHtml);
+            }
+          }
+        }
+        if (msg.sender === 'ai') {
+          const badgeEl = existing.querySelector('.bsd-ai-badge');
+          if (badgeEl && badgeEl.textContent !== aiLabel) {
+            badgeEl.textContent = aiLabel;
+          }
+        }
+      } else {
+        const bubble = this.createMessageBubble(msg, this.hasInitialRender);
+        if (footerAnchor && footerAnchor.parentElement === list) {
+          list.insertBefore(bubble, footerAnchor);
+        } else {
+          list.appendChild(bubble);
+        }
+        hasNewContent = true;
+      }
+    }
+
+    // 3. Reconcile AI typing indicator without touching existing bubbles
+    const currentTyping = list.querySelector('.bsd-typing-bubble') as HTMLElement | null;
+    if (this.isAiTyping) {
+      const typingText = `${aiLabel} ${this.strings.typingSuffix}`;
+      if (!currentTyping) {
+        const typingEl = document.createElement('div');
+        typingEl.className = 'bsd-typing-bubble';
+        typingEl.innerHTML = `
+          <div class="bsd-typing-dots"><span></span><span></span><span></span></div>
+          <span class="bsd-typing-text">${this.escapeHtml(typingText)}</span>
+        `;
+        const currentOffline = list.querySelector('.bsd-offline-card');
+        if (currentOffline && currentOffline.parentElement === list) {
+          list.insertBefore(typingEl, currentOffline);
+        } else {
+          list.appendChild(typingEl);
+        }
+        hasNewContent = true;
+      } else {
+        const txtEl = currentTyping.querySelector('.bsd-typing-text');
+        if (txtEl && txtEl.textContent !== typingText) {
+          txtEl.textContent = typingText;
+        }
+      }
+    } else if (currentTyping) {
+      currentTyping.remove();
+    }
+
+    // 4. Reconcile Mode Offline card without wiping user form input unless state changes
+    let currentOffline = list.querySelector('.bsd-offline-card') as HTMLElement | null;
+    if (this.isOfflineMode) {
+      const stateKey = `${this.offlineSubmitted ? '1' : '0'}|${this.offlineSubmitting ? '1' : '0'}|${this.offlineErrorText}|${this.awayMessage}`;
+      if (!currentOffline || currentOffline.dataset.offlineState !== stateKey) {
+        if (!currentOffline) {
+          currentOffline = document.createElement('div');
+          currentOffline.className = 'bsd-offline-card';
+          list.appendChild(currentOffline);
+          hasNewContent = true;
+        }
+        currentOffline.dataset.offlineState = stateKey;
+
+        if (this.offlineSubmitted) {
+          currentOffline.innerHTML = `
+            <div>${this.escapeHtml(this.awayMessage || this.strings.defaultAway)}</div>
+            <div class="bsd-offline-success">${this.escapeHtml(this.strings.offlineSuccessText)}</div>
+          `;
+        } else {
+          currentOffline.innerHTML = `
+            <div>${this.escapeHtml(this.awayMessage || this.strings.defaultAway)}</div>
+            <div style="font-weight:600;">${this.escapeHtml(this.strings.offlineFormTitle)}</div>
+            <form class="bsd-offline-form" novalidate>
+              <label class="bsd-offline-label">${this.escapeHtml(this.strings.offlineNameLabel)}</label>
+              <input type="text" class="bsd-offline-input bsd-offline-name" placeholder="${this.escapeHtml(this.strings.offlineNamePlaceholder)}" />
+              <label class="bsd-offline-label">${this.escapeHtml(this.strings.offlineContactLabel)}</label>
+              <input type="text" class="bsd-offline-input bsd-offline-contact" placeholder="${this.escapeHtml(this.strings.offlineContactPlaceholder)}" />
+              ${
+                this.offlineErrorText
+                  ? `<div class="bsd-offline-error">${this.escapeHtml(this.offlineErrorText)}</div>`
+                  : ''
+              }
+              <button type="submit" class="bsd-offline-submit" ${this.offlineSubmitting ? 'disabled' : ''}>
+                ${this.escapeHtml(
+                  this.offlineSubmitting ? this.strings.offlineSubmittingBtn : this.strings.offlineSubmitBtn
+                )}
+              </button>
+            </form>
+          `;
+
+          const formEl = currentOffline.querySelector('.bsd-offline-form') as HTMLFormElement | null;
+          if (formEl) {
+            formEl.addEventListener('submit', (e) => {
+              e.preventDefault();
+              const nameInput = formEl.querySelector('.bsd-offline-name') as HTMLInputElement | null;
+              const contactInput = formEl.querySelector('.bsd-offline-contact') as HTMLInputElement | null;
+              this.submitOfflineContact(nameInput?.value || '', contactInput?.value || '');
+            });
+          }
+        }
+      }
+    } else if (currentOffline) {
+      currentOffline.remove();
+    }
+
+    // 5. Only scroll when explicitly requested or when already near bottom and new content arrived
+    if (options?.forceScrollBottom || (hasNewContent && wasNearBottom)) {
+      this.scrollBottom();
+    }
+    this.hasInitialRender = true;
   }
 
   private escapeHtml(text: string): string {

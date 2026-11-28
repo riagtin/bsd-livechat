@@ -195,7 +195,10 @@ export class AgentRouter {
       );
 
       // Check if tenant has pending trial claim and enforce anti-abuse rules (Roadmap D12 & §11.6)
-      const trialSecret = config.trialFingerprintSecret || process.env.TRIAL_FINGERPRINT_SECRET || 'bsd_trial_fingerprint_default_hmac_secret_32b';
+      const trialSecret = config.trialFingerprintSecret || process.env.TRIAL_FINGERPRINT_SECRET;
+      if (!trialSecret) {
+        throw new Error('TRIAL_FINGERPRINT_SECRET environment variable is required');
+      }
       const phoneFp = crypto.createHmac('sha256', trialSecret).update(normPhone).digest('hex');
 
       // 1. Check if phone was already used for trial by another tenant (anti-abuse)

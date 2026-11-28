@@ -1,7 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { ServerResponse } from 'node:http';
 import { FastifyReply, FastifyRequest } from 'fastify';
-import { ChatMessage, SSEAgentReadEvent } from '@bintangstudio/livechat-sdk';
+import {
+  ChatMessage,
+  ChatMode,
+  RelayState,
+  SSEAgentReadEvent,
+  SSEAiTypingEvent,
+  SSEOfflineModeEvent,
+  SSESessionModeEvent,
+} from '@bintangstudio/livechat-sdk';
 import { config } from '../config/index.js';
 import { sessionStore } from '../session/store.js';
 
@@ -35,6 +43,9 @@ export class RealtimeHub {
       reply.status(404).send({ error: 'Session not found or expired' });
       return;
     }
+
+    // Hijack Fastify reply so Fastify 5 async route completion never closes the SSE socket
+    reply.hijack();
 
     // Set CORS headers explicitly on raw response before flushing headers
     const reqOrigin = (req.headers.origin as string) || '*';
@@ -88,7 +99,7 @@ export class RealtimeHub {
       if (lastIndex !== -1 && lastIndex < session.messages.length - 1) {
         const missedMessages = session.messages.slice(lastIndex + 1);
         for (const msg of missedMessages) {
-          if (msg.sender === 'agent') {
+          if (msg.sender === 'agent' || msg.sender === 'ai' || msg.sender === 'system') {
             this.sendToClient(client, 'message', { message: msg }, msg.id);
           }
         }
@@ -145,6 +156,37 @@ export class RealtimeHub {
       timestamp: Date.now(),
     };
     this.broadcast(sessionId, 'agent_read', payload);
+  }
+
+  emitAiTyping(sessionId: string, typing: boolean, assistantName?: string): void {
+    const payload: SSEAiTypingEvent = {
+      typing,
+      assistant_name: assistantName,
+      timestamp: Date.now(),
+    };
+    this.broadcast(sessionId, 'ai_typing', payload);
+  }
+
+  emitOfflineMode(
+    sessionId: string,
+    awayMessage: string,
+    reason: 'outside_hours' | 'no_agent' | 'credits_exhausted'
+  ): void {
+    const payload: SSEOfflineModeEvent = {
+      away_message: awayMessage,
+      reason,
+      timestamp: Date.now(),
+    };
+    this.broadcast(sessionId, 'offline_mode', payload);
+  }
+
+  emitSessionMode(sessionId: string, chatMode: ChatMode, relayState: RelayState): void {
+    const payload: SSESessionModeEvent = {
+      chat_mode: chatMode,
+      relay_state: relayState,
+      timestamp: Date.now(),
+    };
+    this.broadcast(sessionId, 'session_mode', payload);
   }
 
   /**

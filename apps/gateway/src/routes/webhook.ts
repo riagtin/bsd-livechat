@@ -235,10 +235,11 @@ export const webhookRoutes: FastifyPluginAsync = async (fastify: FastifyInstance
                 // =========================================================================
                 await agentRouter.recordInboundWindow(connectionId, csPhone);
 
-                // Relay Hemat: Mark that CS has replied to this session
+                // Relay Hemat: Mark that CS has replied to this session and lock permanently to human mode
                 targetSession.csReplied = true;
                 targetSession.preReplyOutboundCount = 0;
                 targetSession.relayState = 'active';
+                targetSession.chatMode = 'human';
 
                 // Add to session history
                 const agentMsg = await sessionStore.addAgentMessage(

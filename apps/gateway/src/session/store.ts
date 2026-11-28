@@ -4,6 +4,7 @@ import { ChatMessage, VisitorSession } from '@bintangstudio/livechat-sdk';
 import { channelRegistry } from '../channel/registry.js';
 import { config } from '../config/index.js';
 import { getDatabase } from '../database/index.js';
+import { planPolicy, PlanLimits, PlanTier } from '../policy/plan.js';
 
 /**
  * H3: Generate Crockford-style 6-character alphanumeric code [A-Z0-9]{6}
@@ -95,6 +96,8 @@ export class SessionStore {
       if (session.preReplyOutboundCount === undefined) session.preReplyOutboundCount = 0;
       if (session.csReplied === undefined) session.csReplied = false;
       if (!session.pendingDigest) session.pendingDigest = [];
+      if (!session.chatMode) session.chatMode = 'human';
+      if (session.aiTurnCount === undefined) session.aiTurnCount = 0;
 
       // Update database asynchronously
       getDatabase().sessions.save(session).catch(() => {});
@@ -108,6 +111,13 @@ export class SessionStore {
       code = generateShortCode();
       attempts++;
     }
+
+    const tenant = channelRegistry.getTenant(channel.tenantId);
+    const tier = (tenant?.planTier || 'community') as PlanTier;
+    const overrides = tenant?.planOverrides as Partial<PlanLimits> | undefined;
+    const canStartWithAi =
+      Boolean(channel.aiEnabled) &&
+      planPolicy.canUseAi(tier, tenant?.subscriptionStatus, overrides);
 
     session = {
       sessionId,
@@ -127,6 +137,9 @@ export class SessionStore {
       preReplyOutboundCount: 0,
       csReplied: false,
       pendingDigest: [],
+      chatMode: canStartWithAi ? 'ai' : 'human',
+      aiTurnCount: 0,
+      relayState: canStartWithAi ? 'ai_handling' : 'idle',
     };
 
     this.sessions.set(sessionId, session);
@@ -173,6 +186,108 @@ export class SessionStore {
     getDatabase().sessions.save(session).catch(() => {});
 
     return msg;
+  }
+
+  /**
+   * Add AI assistant reply message to session history and database
+   */
+  async addAiMessage(sessionId: string, text: string): Promise<ChatMessage | undefined> {
+    const session = this.sessions.get(sessionId);
+    if (!session) return undefined;
+
+    const msg: ChatMessage = {
+      id: `ai_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`,
+      sessionId,
+      sender: 'ai',
+      text,
+      timestamp: Date.now(),
+      status: 'delivered',
+    };
+
+    session.messages.push(msg);
+    session.lastActiveAt = Date.now();
+
+    getDatabase().messages.add(msg).catch(() => {});
+    getDatabase().sessions.save(session).catch(() => {});
+
+    return msg;
+  }
+
+  /**
+   * Add system notice message to session history and database
+   */
+  async addSystemMessage(sessionId: string, text: string): Promise<ChatMessage | undefined> {
+    const session = this.sessions.get(sessionId);
+    if (!session) return undefined;
+
+    const msg: ChatMessage = {
+      id: `sys_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`,
+      sessionId,
+      sender: 'system',
+      text,
+      timestamp: Date.now(),
+      status: 'delivered',
+    };
+
+    session.messages.push(msg);
+    session.lastActiveAt = Date.now();
+
+    getDatabase().messages.add(msg).catch(() => {});
+    getDatabase().sessions.save(session).catch(() => {});
+
+    return msg;
+  }
+
+  /**
+   * Mark session as offline held and mark pending visitor messages as status = 'held'
+   */
+  async markSessionOfflineHeld(sessionId: string, messageIds?: string[]): Promise<void> {
+    const session = this.sessions.get(sessionId);
+    if (!session) return;
+
+    const now = Date.now();
+    session.relayState = 'offline';
+    session.lastActiveAt = now;
+
+    const idSet = messageIds && messageIds.length > 0 ? new Set(messageIds) : null;
+    for (const msg of session.messages) {
+      if (msg.sender !== 'visitor') continue;
+      if (idSet ? idSet.has(msg.id) : msg.status === 'queued') {
+        if (msg.status !== 'held') {
+          msg.status = 'held';
+          getDatabase().messages.add(msg).catch(() => {});
+        }
+      }
+    }
+
+    await getDatabase().sessions.save(session).catch(() => {});
+  }
+
+  /**
+   * Save offline visitor contact details (Mode Offline)
+   */
+  async setOfflineContact(
+    sessionId: string,
+    visitorName: string,
+    visitorContact: string
+  ): Promise<VisitorSession | undefined> {
+    const session = this.sessions.get(sessionId);
+    if (!session) return undefined;
+
+    session.visitorName = visitorName.trim() || session.visitorName;
+    session.visitorContact = visitorContact.trim();
+    session.relayState = 'offline';
+    session.lastActiveAt = Date.now();
+
+    for (const msg of session.messages) {
+      if (msg.sender === 'visitor' && msg.status === 'queued') {
+        msg.status = 'held';
+        getDatabase().messages.add(msg).catch(() => {});
+      }
+    }
+
+    await getDatabase().sessions.save(session);
+    return session;
   }
 
   /**

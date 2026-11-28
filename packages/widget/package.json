@@ -1,6 +1,6 @@
 {
   "name": "@bintangstudio/livechat-widget",
-  "version": "2.0.0",
+  "version": "2.1.2",
   "description": "Embeddable, zero-dependency, Shadow DOM Live Chat Widget for BSD LiveChat",
   "license": "AGPL-3.0-only",
   "author": "PT. BINTANG STUDIO DIGITAL <support@bintangstudio.tech>",

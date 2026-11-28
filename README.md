@@ -10,7 +10,7 @@
 **BSD LiveChat** adalah jembatan obrolan langsung (live chat) mandiri yang menghubungkan:
 * **Pengunjung Website / Aplikasi** $\longleftrightarrow$ **WhatsApp Ponsel Tim CS / Pemilik Usaha**.
 * **Pengunjung:** Mengobrol langsung dari widget di website tanpa perlu memasang atau membuka aplikasi WhatsApp.
-* **Tim CS / Pemilik Usaha:** Menerima notifikasi dan membalas obrolan langsung dari aplikasi WhatsApp di ponsel mereka melalui integrasi **Meta WhatsApp Cloud API Resmi v22.0**.
+* **Tim CS / Pemilik Usaha:** Menerima notifikasi dan membalas obrolan langsung dari aplikasi WhatsApp di ponsel mereka melalui integrasi **Meta WhatsApp Cloud API Resmi v27.0**.
 
 ---
 
@@ -31,7 +31,7 @@
 ```text
 .
 ├── apps/
-│   ├── gateway/         # Server backend Fastify + SSE + Meta Cloud API v22.0 (AGPL-3.0)
+│   ├── gateway/         # Server backend Fastify + SSE + Meta Cloud API v27.0 (AGPL-3.0)
 │   └── demo/            # Halaman web uji coba widget lokal
 │
 └── packages/
@@ -125,7 +125,7 @@ PORT=3100
 BUSINESS_NAME=Bintang Studio Support
 ALLOWED_DOMAINS=http://localhost:3000,https://example.com
 
-# Kredensial Meta Developer Portal (v22.0)
+# Kredensial Meta Developer Portal (v27.0)
 META_PHONE_NUMBER_ID=123456789012345
 META_ACCESS_TOKEN=EAAG...
 META_APP_SECRET=your_app_secret

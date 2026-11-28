@@ -87,6 +87,9 @@ export class ChannelRegistry {
       tenantId: tenant.tenantId,
       name: tenant.name,
       status: tenant.status || 'active',
+      planTier: tenant.planTier,
+      subscriptionStatus: tenant.subscriptionStatus,
+      planOverrides: tenant.planOverrides,
       createdAt: tenant.createdAt || Date.now(),
     };
 

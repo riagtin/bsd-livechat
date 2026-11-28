@@ -1,6 +1,6 @@
 {
   "name": "bsd-livechat-monorepo",
-  "version": "2.0.0",
+  "version": "2.1.2",
   "type": "module",
   "private": true,
   "description": "BSD LiveChat - Official Meta WhatsApp Cloud API Live Chat Bridge by Bintang Studio",

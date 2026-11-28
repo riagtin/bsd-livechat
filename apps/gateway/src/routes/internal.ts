@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import crypto from 'node:crypto';
 import { FastifyInstance, FastifyPluginAsync } from 'fastify';
+import { getAiOrchestrator } from '../ai/index.js';
+import { channelRegistry } from '../channel/registry.js';
 import { config } from '../config/index.js';
 import { verifyInternalSignature } from '../crypto/internal-signature.js';
 import { getDatabase } from '../database/index.js';
@@ -160,7 +162,7 @@ export const internalRoutes: FastifyPluginAsync = async (fastify: FastifyInstanc
       if (!tenantId && invoice.payer_email) {
         // Fallback: look up tenant by email
         const userRes = await client.query(
-          'SELECT tenant_id FROM tenant_users WHERE LOWER(email) = LOWER($1) LIMIT 1',
+          'SELECT tenant_id FROM merchant_users WHERE LOWER(email) = LOWER($1) LIMIT 1',
           [invoice.payer_email]
         );
         if (userRes.rows.length > 0) {
@@ -499,6 +501,45 @@ export const internalRoutes: FastifyPluginAsync = async (fastify: FastifyInstanc
       return observabilityService.getPrometheusMetrics();
     }
     return observabilityService.getSnapshot();
+  });
+
+  /**
+   * Instant cache invalidation when Console updates channel/AI settings (T6)
+   */
+  fastify.post<{ Body: { channel_id?: string } }>('/cache/invalidate-channel', async (req, reply) => {
+    const channelId = req.body?.channel_id;
+    await channelRegistry.syncFromDatabase(true);
+    if (channelId) {
+      getAiOrchestrator().invalidateChannelCache(channelId);
+    }
+    return reply.send({ status: 'ok' });
+  });
+
+  /**
+   * Live AI Sandbox Simulation for Merchant Console (0 WhatsApp Meta calls)
+   */
+  fastify.post<{
+    Body: {
+      tenant_id: string;
+      channel_id: string;
+      message: string;
+      history?: Array<{ role: 'user' | 'assistant'; content: string }>;
+    };
+  }>('/ai/simulate', async (req, reply) => {
+    const { tenant_id, channel_id, message, history } = req.body;
+    if (!tenant_id || !channel_id || !message?.trim()) {
+      return reply.status(400).send({ error: 'MISSING_SIMULATION_PARAMS' });
+    }
+
+    getAiOrchestrator().invalidateChannelCache(channel_id);
+    const result = await getAiOrchestrator().simulate({
+      tenantId: tenant_id,
+      channelId: channel_id,
+      message: message.trim(),
+      history: Array.isArray(history) ? history : [],
+    });
+
+    return reply.send({ success: true, data: result });
   });
 };
 

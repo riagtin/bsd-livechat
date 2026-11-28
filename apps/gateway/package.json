@@ -1,6 +1,6 @@
 {
   "name": "bsd-livechat-gateway",
-  "version": "2.0.0",
+  "version": "2.1.2",
   "type": "module",
   "private": true,
   "description": "BSD LiveChat Gateway - Official Meta WhatsApp Cloud API Live Chat Bridge Server",
